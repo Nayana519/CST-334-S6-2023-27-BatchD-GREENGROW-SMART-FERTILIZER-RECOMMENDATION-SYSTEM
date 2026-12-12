@@ -1,0 +1,5 @@
+GreenGrow – Smart Fertilizer Recommendation System
+
+GreenGrow is a web-based smart fertilizer recommendation system developed using Python, Flask, and SQLite. It helps farmers make informed fertilizer decisions by recommending suitable fertilizers and optimal NPK (Nitrogen, Phosphorus, and Potassium) quantities based on soil parameters, crop type, and weather conditions. The system uses a Random Forest Classifier to generate recommendations and provides features such as user authentication, personalized fertilizer suggestions, recommendation history, and an admin dashboard for monitoring reports. Its main objective is to promote efficient fertilizer usage, support better crop management, and encourage sustainable agricultural practices.
+
+Technologies Used: Python, Flask, SQLite, HTML, CSS, NumPy, Joblib, Random Forest Classifier.
