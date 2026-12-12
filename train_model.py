@@ -1,3 +1,4 @@
+
 import pandas as pd
 import numpy as np
 from sklearn.ensemble import RandomForestClassifier
@@ -6,12 +7,21 @@ from sklearn.preprocessing import LabelEncoder
 from sklearn.metrics import accuracy_score, classification_report, f1_score
 import joblib
 
-# ── 1. Load ───────────────────────────────────────────────────────────────────
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 1. LOAD DATASET
+# ─────────────────────────────────────────────────────────────────────────────
+
 print("[INFO] Loading dataset.csv...")
 data = pd.read_csv("dataset.csv")
 print(f"[INFO] Loaded {len(data)} rows, columns: {list(data.columns)}")
 
-# ── 2. Crop optimal NPK targets (kg/ha) ──────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+# 2. CROP-WISE OPTIMAL NPK REQUIREMENTS (kg/ha)
+# ─────────────────────────────────────────────────────────────────────────────
+# Defines the target Nitrogen, Phosphorus, and Potassium requirements
+# for each supported crop.
+
 OPTIMAL_NPK = {
     'Maize':       (35, 26, 30),
     'Sugarcane':   (25, 30, 20),
@@ -26,7 +36,11 @@ OPTIMAL_NPK = {
     'Ground Nuts': (15, 30, 15),
 }
 
-# ── 3. Real Fertilizer NPK compositions ──────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+# 3. FERTILIZER NPK COMPOSITIONS
+# ─────────────────────────────────────────────────────────────────────────────
+# Stores the nutrient composition of the fertilizers used by the system.
+
 FERT_NPK = {
     'Urea (46% N)':            np.array([46,  0,  0]),
     'DAP (18:46:0)':           np.array([18, 46,  0]),
@@ -37,7 +51,9 @@ FERT_NPK = {
     'Tata Paras NPK 10:26:26': np.array([10, 26, 26]),
 }
 
-# ── 4. Rule-based fertilizer assignment (agronomically balanced) ──────────────
+# ─────────────────────────────────────────────────────────────────────────────
+# 4. RULE-BASED FERTILIZER ASSIGNMENT
+# ─────────────────────────────────────────────────────────────────────────────
 #
 # Rules derived from ICAR / FAO guidelines:
 #   - Urea          : Nitrogen is the PRIMARY deficit (>55% of total need)
@@ -48,18 +64,21 @@ FERT_NPK = {
 #   - MAP 28:28:0   : N & P roughly equal deficits, very low K need (<15%)
 #   - Iffco 17:17:17: Balanced deficit (fallback — truly balanced soil needs)
 #
+
 def assign_fertilizer(row):
     opt = OPTIMAL_NPK.get(row['Crop Type'], (20, 20, 20))
     dn = max(0, opt[0] - row['Nitrogen'])
     dp = max(0, opt[1] - row['Phosphorous'])
     dk = max(0, opt[2] - row['Potassium'])
 
+    # Calculate the total nutrient deficiency
     total = dn + dp + dk
 
     # No deficit at all → balanced maintenance fertilizer
     if total == 0:
         return 'Iffco NPK 17:17:17'
 
+    # Calculate the relative contribution of each nutrient deficit
     pn = dn / total   # fraction of total deficit that is N
     pp = dp / total   # fraction of total deficit that is P
     pk = dk / total   # fraction of total deficit that is K
@@ -96,21 +115,31 @@ def assign_fertilizer(row):
     return 'Iffco NPK 17:17:17'
 
 
+# Apply fertilizer assignment rules to the dataset
 print("[INFO] Re-labeling dataset with balanced agronomic rules...")
 data['Fertilizer Name'] = data.apply(assign_fertilizer, axis=1)
+
+# Display the distribution of assigned fertilizer labels
 print("[INFO] New label distribution:")
 vc = data['Fertilizer Name'].value_counts()
 for k, v in vc.items():
     print(f"  {k:<35}: {v:>5} rows  ({100*v/len(data):.1f}%)")
 
-# ── 5. Engineer deficit features ──────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+# 5. FEATURE ENGINEERING - NPK DEFICIT CALCULATION
+# ─────────────────────────────────────────────────────────────────────────────
+# Calculate individual nutrient deficiencies and total deficiency.
+# Relative deficit fractions are also used as model features.
+
 def_n_list, def_p_list, def_k_list = [], [], []
+
 for _, row in data.iterrows():
     opt = OPTIMAL_NPK.get(row['Crop Type'], (20, 20, 20))
     def_n_list.append(max(0, opt[0] - row['Nitrogen']))
     def_p_list.append(max(0, opt[1] - row['Phosphorous']))
     def_k_list.append(max(0, opt[2] - row['Potassium']))
 
+# Add individual and total nutrient deficiency columns
 data['def_n']        = def_n_list
 data['def_p']        = def_p_list
 data['def_k']        = def_k_list
@@ -121,7 +150,13 @@ data['pct_n'] = data['def_n'] / data['total_deficit'].replace(0, 1)
 data['pct_p'] = data['def_p'] / data['total_deficit'].replace(0, 1)
 data['pct_k'] = data['def_k'] / data['total_deficit'].replace(0, 1)
 
-# ── 6. Encode categoricals ────────────────────────────────────────────────────
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 6. ENCODE CATEGORICAL FEATURES
+# ─────────────────────────────────────────────────────────────────────────────
+# Convert soil type, crop type, and fertilizer labels into numerical values
+# so they can be processed by the machine learning model.
+
 le_soil = LabelEncoder()
 le_crop = LabelEncoder()
 le_fert = LabelEncoder()
@@ -130,6 +165,7 @@ data['Soil Type']       = le_soil.fit_transform(data['Soil Type'])
 data['Crop Type']       = le_crop.fit_transform(data['Crop Type'])
 data['Fertilizer Name'] = le_fert.fit_transform(data['Fertilizer Name'])
 
+# Define the input features used for training the model
 FEATURE_COLS = [
     'Temparature', 'Humidity', 'Moisture',
     'Soil Type', 'Crop Type',
@@ -141,12 +177,22 @@ FEATURE_COLS = [
 X = data[FEATURE_COLS]
 y = data['Fertilizer Name']
 
-# ── 7. Split ──────────────────────────────────────────────────────────────────
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 7. SPLIT DATASET INTO TRAINING AND TESTING SETS
+# ─────────────────────────────────────────────────────────────────────────────
+# Split the dataset into 80% training data and 20% testing data.
+# Stratification maintains the class distribution in both sets.
+
 X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.2, random_state=42, stratify=y
 )
 
-# ── 8. Train ──────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+# 8. TRAIN RANDOM FOREST CLASSIFIER
+# ─────────────────────────────────────────────────────────────────────────────
+# Initialize and train the Random Forest model using the training dataset.
+
 print("\n[INFO] Training Random Forest model...")
 
 model = RandomForestClassifier(
@@ -159,9 +205,15 @@ model = RandomForestClassifier(
     class_weight='balanced'
 )
 
-model.fit(X_train, y_train)  #Training happens here
+model.fit(X_train, y_train)  # Training happens here
 
-# ── 9. Evaluate ───────────────────────────────────────────────────────────────
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 9. MODEL EVALUATION
+# ─────────────────────────────────────────────────────────────────────────────
+# Evaluate model performance using accuracy, weighted F1-score,
+# cross-validation, and a detailed classification report.
+
 y_pred   = model.predict(X_test)
 accuracy = accuracy_score(y_test, y_pred)
 f1_w     = f1_score(y_test, y_pred, average='weighted')
@@ -169,6 +221,7 @@ f1_w     = f1_score(y_test, y_pred, average='weighted')
 print(f"\n[RESULT] Test Accuracy : {accuracy*100:.2f}%")
 print(f"[RESULT] Weighted F1   : {f1_w:.4f}")
 
+# Perform 5-fold stratified cross-validation
 cv_scores = cross_val_score(
     model, X, y,
     cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
@@ -176,17 +229,24 @@ cv_scores = cross_val_score(
 )
 print(f"[RESULT] CV Accuracy   : {cv_scores.mean()*100:.2f}% (+/- {cv_scores.std()*100:.2f}%)")
 
+# Display the classification report for each fertilizer class
 print("\n[INFO] Classification Report:")
 print(classification_report(y_test, y_pred, target_names=le_fert.classes_))
 
+# Check whether the model meets the target accuracy threshold
 if accuracy >= 0.95:
     print(f"[SUCCESS] {accuracy*100:.2f}% — meets 95% threshold")
 else:
     print(f"[WARNING] {accuracy*100:.2f}% — below 95%")
 
-# ── 10. Save all artifacts ────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+# 10. SAVE TRAINED MODEL AND ENCODERS
+# ─────────────────────────────────────────────────────────────────────────────
+# Save the trained model, encoders, and supporting data for later use.
+
 import os
 os.makedirs("models", exist_ok=True)
+
 joblib.dump(model,        "models/model.pkl")
 joblib.dump(le_soil,      "models/soil_encoder.pkl")
 joblib.dump(le_crop,      "models/crop_encoder.pkl")
