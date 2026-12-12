@@ -100,9 +100,9 @@ def migrate_db():
     except Exception as e:
         print(f"⚠️ Database migration error: {e}")
 
-
 init_db()
 migrate_db()
+
 
 
 def login_required(f):
